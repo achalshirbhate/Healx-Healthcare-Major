@@ -1,4 +1,29 @@
-Diabetes warning:
-- Monitor blood sugar levels regularly.
-- High sugar with fatigue or blurred vision may need medical review.
-- Maintain hydration and follow medication advice.
+SOURCE: Diabetes Emergency Warning Signs
+
+Diabetes is a chronic metabolic disorder affecting blood glucose regulation. Emergency complications require rapid identification and treatment.
+
+HYPOGLYCEMIA (Low Blood Sugar - below 70 mg/dL):
+Symptoms: Shakiness, sweating, rapid heartbeat, confusion, blurred vision, headache, irritability, pale skin. Severe hypoglycemia can cause seizures or loss of consciousness.
+Treatment: 15-20g of fast-acting carbohydrates immediately (glucose tablets, juice, regular soda). Recheck blood sugar after 15 minutes.
+Emergency: If patient is unconscious or cannot swallow, call 911 immediately.
+
+HYPERGLYCEMIA (High Blood Sugar - above 240 mg/dL):
+Symptoms: Excessive thirst (polydipsia), frequent urination (polyuria), fatigue, blurred vision, headache, slow-healing wounds.
+Persistent hyperglycemia requires medical evaluation.
+
+DIABETIC KETOACIDOSIS (DKA):
+Symptoms: Nausea, vomiting, abdominal pain, fruity breath odor, rapid deep breathing (Kussmaul breathing), confusion. Blood glucose typically above 300 mg/dL.
+This is a life-threatening emergency requiring immediate hospitalization and IV insulin.
+
+HYPEROSMOLAR HYPERGLYCEMIC STATE (HHS):
+Occurs mainly in Type 2 diabetes. Extreme hyperglycemia (above 600 mg/dL) without significant ketosis. Severe dehydration, confusion, and altered consciousness. Medical emergency.
+
+WARNING SIGNS requiring emergency care:
+- Blood sugar below 54 mg/dL with confusion or loss of consciousness
+- Blood sugar above 400 mg/dL with vomiting
+- Fruity breath with nausea and abdominal pain
+- Rapid deep breathing
+- Altered mental status in a known diabetic patient
+
+MONITORING GUIDELINES:
+Patients should check blood glucose as directed. HbA1c target is typically below 7% for most adults. Consistent monitoring reduces complications including neuropathy, retinopathy, and nephropathy.

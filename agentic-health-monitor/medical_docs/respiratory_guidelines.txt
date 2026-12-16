@@ -1,0 +1,43 @@
+SOURCE: Respiratory Emergency Assessment Guidelines
+
+Respiratory complaints are among the most common emergency presentations and can range from mild upper respiratory infections to life-threatening emergencies.
+
+NORMAL RESPIRATORY RATE: 12-20 breaths per minute in adults.
+Tachypnea (fast breathing): above 20 breaths/min — sign of distress.
+Bradypnea: below 12 breaths/min — may indicate CNS depression or severe illness.
+
+COMMON RESPIRATORY CONDITIONS:
+
+ASTHMA:
+Symptoms: Wheezing, shortness of breath, chest tightness, cough (especially at night or early morning). Triggers: allergens, cold air, exercise, infections.
+Acute severe asthma: Unable to complete sentences, SpO2 below 92%, peak flow below 50%.
+Life-threatening asthma: Silent chest (no wheeze), cyanosis, SpO2 below 92%. CALL 911.
+
+PNEUMONIA:
+Symptoms: Productive cough with colored sputum (yellow, green, rust-colored), fever, pleuritic chest pain, shortness of breath, fatigue.
+Requires medical evaluation for antibiotic treatment.
+
+PULMONARY EMBOLISM (PE):
+Sudden-onset shortness of breath with or without pleuritic chest pain. Hemoptysis (coughing blood) in some cases.
+Risk factors: prolonged immobility, recent surgery, pregnancy, oral contraceptives, cancer, previous DVT.
+Wells criteria are used for clinical probability assessment.
+
+CHRONIC OBSTRUCTIVE PULMONARY DISEASE (COPD) EXACERBATION:
+Increased dyspnea beyond normal day-to-day variation, increased sputum volume and purulence, worsened cough. Known COPD patients should have an action plan.
+
+OXYGEN SATURATION (SpO2) TARGETS:
+Normal: 95-100%
+Acceptable minimum: 94%
+Respiratory support needed: below 93%
+Emergency/critical: below 90%
+
+NOTE ON SpO2 MEASUREMENT:
+Pulse oximetry provides an estimated SpO2 reading. Readings can be affected by poor perfusion, nail polish, cold extremities, motion artifact, and darker skin tones. Always correlate with clinical symptoms. Device-reported SpO2 from consumer or prototype devices (including ESP32-based monitors) are estimates and should not replace certified medical oximeters for clinical decisions.
+
+RED FLAGS:
+- SpO2 below 92% at rest
+- Inability to speak in full sentences due to breathlessness
+- Use of accessory muscles (neck, shoulders) for breathing
+- Cyanosis (blue discoloration of lips or fingertips)
+- Altered consciousness with respiratory distress
+- Respiratory rate above 30 breaths per minute

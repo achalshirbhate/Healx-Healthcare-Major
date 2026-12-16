@@ -1,4 +1,43 @@
-Hypertension warning:
-- Track blood pressure readings consistently.
-- Very high blood pressure with headache or dizziness requires prompt evaluation.
-- Maintain a low-sodium diet and follow medical directions.
+SOURCE: Hypertension Warning Signs and Emergency Management
+
+Blood pressure categories (American Heart Association):
+Normal: below 120/80 mmHg
+Elevated: 120-129 / below 80 mmHg
+Stage 1 Hypertension: 130-139 / 80-89 mmHg
+Stage 2 Hypertension: 140+ / 90+ mmHg
+Hypertensive Urgency: above 180/120 mmHg (no organ damage)
+Hypertensive Emergency: above 180/120 mmHg WITH organ damage
+
+HYPERTENSIVE EMERGENCY warning signs:
+- Severe headache (worst headache of life)
+- Blurred vision or visual changes
+- Chest pain
+- Shortness of breath
+- Nausea and vomiting
+- Confusion or altered mental status
+- Nosebleeds that do not stop
+- Numbness or weakness in face, arm, or leg (possible stroke)
+
+HYPERTENSION AND STROKE CONNECTION:
+Uncontrolled hypertension is the leading risk factor for stroke. FAST criteria for stroke: Face drooping, Arm weakness, Speech difficulty, Time to call 911.
+
+TARGET ORGAN DAMAGE in hypertensive emergency:
+- Brain: Hypertensive encephalopathy, hemorrhagic stroke
+- Heart: Acute coronary syndrome, acute heart failure
+- Kidneys: Acute renal failure
+- Eyes: Papilledema, retinal hemorrhage
+- Aorta: Aortic dissection
+
+IMMEDIATE ACTIONS for hypertensive emergency:
+Call 911 immediately. Do not drive yourself. Lie down and remain calm. Take prescribed antihypertensives only if directed by a physician.
+
+LIFESTYLE MODIFICATIONS for hypertension control:
+- Reduce sodium intake to below 2.3g per day
+- Regular aerobic exercise 150 minutes per week
+- DASH diet (rich in fruits, vegetables, low-fat dairy)
+- Limit alcohol consumption
+- Maintain healthy body weight (BMI below 25)
+- Smoking cessation
+
+MONITORING:
+Blood pressure should be checked regularly. Home monitoring with a validated device is recommended twice daily. Keep a log and share with your physician.

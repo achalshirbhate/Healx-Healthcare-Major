@@ -1,4 +1,43 @@
-Fever guidelines:
-- Monitor temperature every 4 hours.
-- Stay hydrated and rest.
-- Seek medical care if fever lasts longer than 3 days or exceeds 103°F.
+SOURCE: Fever Assessment and Management Guidelines
+
+Fever is defined as a body temperature above 38.0°C (100.4°F) and is typically a sign of infection or inflammation.
+
+FEVER CLASSIFICATION:
+Low-grade fever: 37.5°C - 38.0°C (99.5°F - 100.4°F)
+Fever: 38.0°C - 39.0°C (100.4°F - 102.2°F)
+High fever: 39.0°C - 40.0°C (102.2°F - 104.0°F)
+Hyperpyrexia (medical emergency): above 40.0°C (104.0°F)
+
+COMMON CAUSES:
+Viral infections: Influenza, COVID-19, common cold — typically self-limiting
+Bacterial infections: Urinary tract infection, pneumonia, cellulitis — may require antibiotics
+Sepsis: Systemic infection — requires urgent hospital treatment
+Autoimmune conditions: Lupus, rheumatoid arthritis flares
+
+ASSOCIATED SYMPTOMS INDICATING SERIOUS ILLNESS:
+- Neck stiffness with high fever and headache → suspect meningitis
+- Fever with altered consciousness → suspect encephalitis or sepsis
+- Fever with rash (non-blanching petechiae) → suspect meningococcemia
+- Fever with severe abdominal pain → suspect appendicitis or peritonitis
+- Fever with chills, rigors, and hypotension → suspect sepsis
+
+MANAGEMENT:
+- Acetaminophen (paracetamol): 500-1000mg every 4-6 hours for adults
+- Ibuprofen: 400-600mg every 6-8 hours with food
+- Adequate hydration (8-10 glasses of water per day)
+- Rest in a cool environment
+
+RED FLAGS requiring emergency evaluation:
+- Temperature above 40°C (104°F) in adults
+- Fever lasting more than 3 days without improvement
+- Fever with stiff neck, severe headache, or sensitivity to light
+- Fever with rash
+- Fever with confusion or altered mental status
+- Febrile seizures
+- Immunocompromised patients with any fever
+
+TEMPERATURE MEASUREMENT:
+Oral: Most accurate for cooperative adults
+Axillary (armpit): 0.5°C lower than oral
+Rectal: 0.5°C higher than oral — most accurate for infants
+Tympanic (ear): Convenient but can be inaccurate

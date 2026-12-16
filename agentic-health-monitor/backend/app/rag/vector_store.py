@@ -1,3 +1,14 @@
+"""
+app/rag/vector_store.py
+ChromaDB vector store interface.
+
+Build strategy:
+  - On first startup (empty collection) → index all documents.
+  - If the number of documents on disk differs from the stored count → reindex.
+  - Explicit force_reindex=True → always reindex.
+
+This prevents duplicate entries and stale embeddings.
+"""
 from pathlib import Path
 from typing import Dict, List
 
@@ -9,77 +20,113 @@ from app.core.config import get_settings
 
 CHROMA_PERSIST_PATH = Path(__file__).resolve().parents[2] / ".chromadb"
 
-# New Chroma client
-client = chromadb.PersistentClient(path=str(CHROMA_PERSIST_PATH))
+# Module-level persistent client
+_client = chromadb.PersistentClient(path=str(CHROMA_PERSIST_PATH))
 
 
 def get_collection():
-    return client.get_or_create_collection(name=get_settings().chroma_collection_name)
+    return _client.get_or_create_collection(name=get_settings().chroma_collection_name)
 
 
 def build_collection(force_reindex: bool = False):
+    """
+    Index medical documents into ChromaDB.
+    Safe to call on every startup — only reindexes when needed.
+    """
     collection_name = get_settings().chroma_collection_name
-    if force_reindex:
-        try:
-            client.delete_collection(name=collection_name)
-        except Exception:
-            pass
-
     collection = get_collection()
 
+    # Load source documents to know how many chunks we expect
+    chunks = load_documents()
+    expected = len(chunks)
+
     try:
-        count = collection.count()
+        stored = collection.count()
     except Exception:
-        count = 0
+        stored = 0
 
-    if force_reindex or count == 0:
-        chunks = load_documents()
+    needs_index = force_reindex or stored == 0 or stored != expected
 
-        if chunks:
-            ids = [chunk["id"] for chunk in chunks]
-            metadatas = [{"source": chunk["source"]} for chunk in chunks]
-            documents = [chunk["text"] for chunk in chunks]
-            embeddings = create_embeddings(documents)
+    if not needs_index:
+        print(f"[RAG VectorStore] Collection '{collection_name}' already has {stored} chunks — skipping reindex.")
+        return collection
 
-            collection.add(
-                ids=ids,
-                metadatas=metadatas,
-                documents=documents,
-                embeddings=embeddings,
-            )
+    # Wipe and rebuild
+    print(f"[RAG VectorStore] Rebuilding collection '{collection_name}' "
+          f"(stored={stored}, expected={expected}, force={force_reindex})")
+    try:
+        _client.delete_collection(name=collection_name)
+    except Exception:
+        pass
+    collection = _client.get_or_create_collection(name=collection_name)
 
+    if not chunks:
+        print("[RAG VectorStore] No documents to index.")
+        return collection
+
+    ids        = [c["id"]     for c in chunks]
+    metadatas  = [{"source": c["source"]} for c in chunks]
+    documents  = [c["text"]   for c in chunks]
+
+    print(f"[RAG VectorStore] Generating embeddings for {len(documents)} chunks…")
+    embeddings = create_embeddings(documents)
+    print(f"[RAG VectorStore] Embedding dimension: {len(embeddings[0]) if embeddings else 0}")
+
+    collection.add(
+        ids=ids,
+        metadatas=metadatas,
+        documents=documents,
+        embeddings=embeddings,
+    )
+    print(f"[RAG VectorStore] Indexed {collection.count()} chunks successfully.")
     return collection
 
 
 def query_similar_chunks(query: str, top_k: int = 3) -> List[Dict[str, object]]:
-    collection = build_collection()
+    """
+    Retrieve the top_k most relevant chunks for the given query.
+    Returns empty list on any error — never raises.
+    """
+    if not query or not query.strip():
+        return []
 
-    query_embedding = create_embeddings([query])[0]
+    try:
+        collection = build_collection()
+        stored = collection.count()
+        if stored == 0:
+            print("[RAG VectorStore] Collection is empty — no results.")
+            return []
 
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=top_k,
-        include=["documents", "metadatas", "distances"],
-    )
+        actual_k = min(top_k, stored)
+        query_embedding = create_embeddings([query.strip()])[0]
 
-    ids = results.get("ids", [[]])[0]
-    documents = results.get("documents", [[]])[0]
-    metadatas = results.get("metadatas", [[]])[0]
-    distances = results.get("distances", [[]])[0]
-
-    output = []
-    for idx, (id_value, doc, metadata, distance) in enumerate(
-        zip(ids, documents, metadatas, distances)
-    ):
-        output.append(
-            {
-                "id": id_value if id_value is not None else f"result_{idx}",
-                "source": metadata.get("source", "") if isinstance(metadata, dict) else "",
-                "text": doc,
-                "score": 1.0 - distance if distance is not None else 0.0,
-            }
+        results = collection.query(
+            query_embeddings=[query_embedding],
+            n_results=actual_k,
+            include=["documents", "metadatas", "distances"],
         )
 
-    return output
+        ids        = results.get("ids",       [[]])[0]
+        documents  = results.get("documents", [[]])[0]
+        metadatas  = results.get("metadatas", [[]])[0]
+        distances  = results.get("distances", [[]])[0]
 
-#python -m venv .venv && .venv\Scripts\activate && pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+        output = []
+        for idx, (id_val, doc, meta, dist) in enumerate(
+            zip(ids, documents, metadatas, distances)
+        ):
+            score = round(max(0.0, 1.0 - float(dist)), 4) if dist is not None else 0.0
+            output.append({
+                "id":     id_val if id_val else f"result_{idx}",
+                "source": meta.get("source", "unknown") if isinstance(meta, dict) else "unknown",
+                "text":   doc,
+                "score":  score,
+            })
+
+        print(f"[RAG VectorStore] Query returned {len(output)} chunks "
+              f"(scores: {[o['score'] for o in output]})")
+        return output
+
+    except Exception as exc:
+        print(f"[RAG VectorStore] query_similar_chunks ERROR: {exc}")
+        return []

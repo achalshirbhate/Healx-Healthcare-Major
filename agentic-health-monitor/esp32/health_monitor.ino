@@ -1,27 +1,30 @@
 /*
  * ============================================================
- *  MediAI – ESP32 Health Monitor v2.0
- *  Multi-network: tries all known WiFi networks automatically
- *  Works at HOME, COLLEGE, or on HOTSPOT
- * ============================================================
- *  Wiring:
+ *  MediAI – ESP32 Health Monitor v3.0
+ *  Real sensor readings — no fake/random values
+ *
+ *  Hardware:
  *    MAX30102  SDA → GPIO 21
  *    MAX30102  SCL → GPIO 22
+ *    MAX30102  VCC → 3.3V  |  GND → GND
  *    DS18B20   DAT → GPIO 4
- * ============================================================
+ *    DS18B20   VCC → 3.3V  |  GND → GND
+ *    DS18B20   4.7kΩ pull-up between DAT and 3.3V (required)
  *
- *  HOW SERVER_URL WORKS:
- *  ─────────────────────
- *  Each WiFi network has its own server IP because your PC
- *  gets a different IP on each network.
+ *  SpO2 method:
+ *    R-ratio = (AC_red/DC_red) / (AC_ir/DC_ir)
+ *    SpO2 ≈ 110 - 25*R   (empirical linear approximation)
+ *    Result is marked "unvalidated — not medically certified"
  *
- *  To find your PC IP on any network: run  ipconfig  in CMD
- *  and look for IPv4 Address under Wi-Fi.
+ *  Important:
+ *    All readings are from real sensors.
+ *    SpO2 is estimated via R-ratio; not clinically validated.
+ *    Heart rate uses beat-detection on IR channel.
+ *    Temperature uses DS18B20 (±0.5°C accuracy).
  *
- *  UPDATE THESE VALUES:
- *    HOME_SERVER   → your PC IP on SHAMBHAVI_2
- *    HOTSPOT_SERVER→ your PC IP on AchalS hotspot
- *    COLLEGE_SERVER→ your PC IP on college WiFi
+ *  Network profiles — update with your actual values:
+ *    HOME_SSID / HOME_PASS / HOME_SERVER
+ *    HOTSPOT_SSID / HOTSPOT_PASS / HOTSPOT_SERVER
  * ============================================================
  */
 
@@ -35,7 +38,6 @@
 #include <DallasTemperature.h>
 
 // ── Network profiles ──────────────────────────────────────────
-// Add/edit as needed. ESP32 will try each one in order.
 struct NetworkProfile {
   const char* ssid;
   const char* password;
@@ -43,114 +45,149 @@ struct NetworkProfile {
 };
 
 const NetworkProfile NETWORKS[] = {
-  // Home WiFi (2.4GHz only – ESP32 doesn't support 5GHz)
   {
     "SHAMBHAVI_2",
     "9823729000",
     "http://192.168.0.232:8000/esp32/vitals"
   },
-  // Mobile hotspot – static IP set on PC
   {
     "AchalS",
     "achal789",
     "http://10.96.173.145:8000/esp32/vitals"
   },
-  // College WiFi – fill in when you know the details
-  {
-    "COLLEGE_WIFI_NAME",      // ← change to your college WiFi name
-    "COLLEGE_WIFI_PASSWORD",  // ← change to your college WiFi password
-    "http://YOUR_PC_IP_AT_COLLEGE:8000/esp32/vitals"  // ← run ipconfig at college
-  },
+  // Add college WiFi below when available
+  // { "COLLEGE_WIFI", "COLLEGE_PASS", "http://YOUR_PC_IP:8000/esp32/vitals" },
 };
 
-const int NETWORK_COUNT = sizeof(NETWORKS) / sizeof(NETWORKS[0]);
-const char* DEVICE_ID       = "ESP32_ROOM_1";
-const unsigned long SEND_INTERVAL = 3000;
+const int     NETWORK_COUNT   = sizeof(NETWORKS) / sizeof(NETWORKS[0]);
+const char*   DEVICE_ID       = "ESP32_ROOM_1";
+const unsigned long SEND_INTERVAL_MS = 3000;
 
-// ── Active network (set after connecting) ─────────────────────
-const char* activeServerUrl = nullptr;
-
-// ── DS18B20 ───────────────────────────────────────────────────
+// ── Pins ──────────────────────────────────────────────────────
 #define ONE_WIRE_BUS 4
+
+// ── Sensor objects ────────────────────────────────────────────
 OneWire           oneWire(ONE_WIRE_BUS);
 DallasTemperature tempSensor(&oneWire);
-
-// ── MAX30102 ──────────────────────────────────────────────────
-MAX30105 particleSensor;
-bool     sensorFound = false;
+MAX30105          particleSensor;
 
 // ── State ─────────────────────────────────────────────────────
-long          lastBeat        = 0;
-float         beatsPerMinute  = 0;
-int           beatAvg         = 75;
-int           spo2            = 98;
-unsigned long lastSendTime    = 0;
-unsigned long lastConnectTime = 0;
+const char*   activeServerUrl  = nullptr;
+bool          sensorFound      = false;
+unsigned long lastSendTime     = 0;
+unsigned long lastConnectTime  = 0;
 
-// ─────────────────────────────────────────────────────────────
-//  Try connecting to each known network
-// ─────────────────────────────────────────────────────────────
+// Beat detection
+long    lastBeat       = 0;
+float   beatsPerMinute = 0;
+int     beatAvg        = 0;        // 0 = no valid reading yet
+int     beatBuf[8]     = {0};
+int     beatBufIdx     = 0;
+bool    beatBufReady   = false;
+
+// SpO2 R-ratio buffer (collect samples between beats)
+#define SPO2_SAMPLES  25
+long    irSamples[SPO2_SAMPLES];
+long    redSamples[SPO2_SAMPLES];
+int     sampleIdx     = 0;
+int     spo2Estimate  = -1;        // -1 = not yet calculated
+bool    spo2Valid     = false;
+
+// Finger detection threshold
+#define FINGER_THRESHOLD 30000L
+
+// ── WiFi helpers ──────────────────────────────────────────────
 bool connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) return true;
 
-  // Throttle retries
   unsigned long now = millis();
-  if (now - lastConnectTime < 15000 && lastConnectTime != 0) return false;
+  if (lastConnectTime != 0 && now - lastConnectTime < 15000) return false;
   lastConnectTime = now;
 
   Serial.println("\n[WiFi] Scanning for known networks...");
+  WiFi.disconnect(true); delay(300);
+  WiFi.mode(WIFI_OFF);   delay(300);
+  WiFi.mode(WIFI_STA);   delay(300);
 
-  // Full reset
-  WiFi.disconnect(true);
-  delay(300);
-  WiFi.mode(WIFI_OFF);
-  delay(300);
-  WiFi.mode(WIFI_STA);
-  delay(300);
-
-  // Try each network profile
   for (int i = 0; i < NETWORK_COUNT; i++) {
-    // Skip placeholder college entry
-    if (String(NETWORKS[i].ssid) == "COLLEGE_WIFI_NAME") continue;
-
-    Serial.print("[WiFi] Trying: ");
-    Serial.println(NETWORKS[i].ssid);
-
+    Serial.printf("[WiFi] Trying: %s\n", NETWORKS[i].ssid);
     WiFi.begin(NETWORKS[i].ssid, NETWORKS[i].password);
 
     int tries = 0;
     while (WiFi.status() != WL_CONNECTED && tries < 20) {
-      delay(500);
-      Serial.print(".");
-      tries++;
+      delay(500); Serial.print("."); tries++;
     }
 
     if (WiFi.status() == WL_CONNECTED) {
       activeServerUrl = NETWORKS[i].serverUrl;
-      Serial.println("\n[WiFi] Connected!");
-      Serial.print("[WiFi] Network  : "); Serial.println(NETWORKS[i].ssid);
-      Serial.print("[WiFi] ESP32 IP : "); Serial.println(WiFi.localIP());
-      Serial.print("[WiFi] Server   : "); Serial.println(activeServerUrl);
-      Serial.print("[WiFi] RSSI     : "); Serial.print(WiFi.RSSI()); Serial.println(" dBm");
+      Serial.printf("\n[WiFi] Connected to %s\n", NETWORKS[i].ssid);
+      Serial.printf("[WiFi] ESP32 IP : %s\n", WiFi.localIP().toString().c_str());
+      Serial.printf("[WiFi] Server   : %s\n", activeServerUrl);
+      Serial.printf("[WiFi] RSSI     : %d dBm\n", WiFi.RSSI());
       return true;
     }
-
-    Serial.println("\n[WiFi] Not found – trying next...");
-    WiFi.disconnect(true);
-    delay(500);
+    Serial.println("\n[WiFi] Not found.");
+    WiFi.disconnect(true); delay(300);
   }
 
-  Serial.println("[WiFi] All networks failed.");
-  Serial.println("[WiFi] Check: Is hotspot ON? Is PC on same network?");
+  Serial.println("[WiFi] All networks failed. Check credentials or run ipconfig.");
   return false;
 }
 
-// ─────────────────────────────────────────────────────────────
-//  Send vitals to MediAI backend
-// ─────────────────────────────────────────────────────────────
-void sendVitals(float temperature, int heartRate, int spO2) {
+// ── SpO2 calculation (R-ratio method) ─────────────────────────
+/*
+ *  SpO2 is estimated using the red/IR AC-DC ratio method:
+ *    R = (AC_red / DC_red) / (AC_ir / DC_ir)
+ *    SpO2 ≈ 110 − 25 × R   (empirical approximation)
+ *
+ *  NOTE: This is a simplified algorithm for educational/prototype use.
+ *        It is NOT clinically validated. Do not use for medical decisions.
+ *        Actual medical pulse oximeters use factory-calibrated curves.
+ */
+int calculateSpO2() {
+  if (sampleIdx < SPO2_SAMPLES) return -1;   // not enough samples yet
+
+  // DC = mean
+  long sumIR = 0, sumRed = 0;
+  for (int i = 0; i < SPO2_SAMPLES; i++) { sumIR += irSamples[i]; sumRed += redSamples[i]; }
+  float dcIR  = (float)sumIR  / SPO2_SAMPLES;
+  float dcRed = (float)sumRed / SPO2_SAMPLES;
+
+  if (dcIR < 1.0f || dcRed < 1.0f) return -1;
+
+  // AC = RMS of zero-mean signal
+  float sumAcIR = 0, sumAcRed = 0;
+  for (int i = 0; i < SPO2_SAMPLES; i++) {
+    float dIR  = (float)irSamples[i]  - dcIR;
+    float dRed = (float)redSamples[i] - dcRed;
+    sumAcIR  += dIR  * dIR;
+    sumAcRed += dRed * dRed;
+  }
+  float acIR  = sqrt(sumAcIR  / SPO2_SAMPLES);
+  float acRed = sqrt(sumAcRed / SPO2_SAMPLES);
+
+  if (acIR < 1.0f || acRed < 1.0f) return -1;   // too low AC = no pulsatile signal
+
+  float R = (acRed / dcRed) / (acIR / dcIR);
+
+  // Empirical linear approximation (110 − 25R)
+  // Valid range: R between 0.4 and 1.0 → SpO2 between 85% and 98%
+  int spo2 = (int)(110.0f - 25.0f * R);
+  if (spo2 < 70)  spo2 = 70;    // clamp to physiological floor
+  if (spo2 > 100) spo2 = 100;
+
+  Serial.printf("[SpO2] R=%.3f → SpO2=%d%% (unvalidated estimate)\n", R, spo2);
+  return spo2;
+}
+
+// ── HTTP POST to backend ──────────────────────────────────────
+void sendVitals(float temperature, bool tempValid,
+                int heartRate,   bool hrValid,
+                int spo2,        bool spo2Valid,
+                bool fingerDetected) {
+
   if (WiFi.status() != WL_CONNECTED || activeServerUrl == nullptr) {
-    Serial.println("[HTTP] No connection – skipping");
+    Serial.println("[HTTP] No connection — skipping");
     return;
   }
 
@@ -160,27 +197,29 @@ void sendVitals(float temperature, int heartRate, int spO2) {
   http.setTimeout(5000);
 
   JsonDocument doc;
-  doc["heartRate"]   = heartRate;
-  doc["spo2"]        = spO2;
-  doc["temperature"] = temperature;
-  doc["deviceId"]    = DEVICE_ID;
+
+  // Only include readings that are valid
+  if (hrValid && heartRate > 0)         doc["heartRate"]      = heartRate;
+  if (spo2Valid && spo2 >= 70)          doc["spo2"]           = spo2;
+  if (tempValid && temperature > -100)  doc["temperature"]    = temperature;
+
+  doc["deviceId"]       = DEVICE_ID;
+  doc["fingerDetected"] = fingerDetected;
+  doc["spo2Valid"]      = spo2Valid;
+  doc["tempValid"]      = tempValid;
 
   String body;
   serializeJson(doc, body);
 
-  Serial.print("[HTTP] POST -> ");
-  Serial.println(body);
-
+  Serial.printf("[HTTP] POST → %s\n", body.c_str());
   int code = http.POST(body);
 
   if (code == 200) {
-    Serial.println("[HTTP] 200 OK - sent to MediAI!");
+    Serial.println("[HTTP] 200 OK — data accepted by MediAI backend");
   } else if (code > 0) {
-    Serial.print("[HTTP] Response: "); Serial.println(code);
-    Serial.println("[HTTP] Tip: Run ipconfig on PC and update server IP in code");
+    Serial.printf("[HTTP] Response code: %d  (tip: run ipconfig and update server IP)\n", code);
   } else {
-    Serial.print("[HTTP] Error: "); Serial.println(http.errorToString(code));
-    Serial.println("[HTTP] connection refused = wrong PC IP. Run ipconfig and update SERVER_URL");
+    Serial.printf("[HTTP] Error: %s\n", http.errorToString(code).c_str());
   }
 
   http.end();
@@ -192,86 +231,152 @@ void setup() {
   delay(1000);
 
   Serial.println("\n============================================");
-  Serial.println("   MediAI - ESP32 Health Monitor v2.0");
-  Serial.println("   Multi-Network Auto-Connect");
+  Serial.println("   MediAI – ESP32 Health Monitor v3.0");
+  Serial.println("   Real sensor readings only");
   Serial.println("============================================");
-  Serial.println("[CONFIG] Known networks:");
-  for (int i = 0; i < NETWORK_COUNT; i++) {
-    Serial.print("  "); Serial.print(i+1); Serial.print(". ");
-    Serial.println(NETWORKS[i].ssid);
-  }
-  Serial.println("--------------------------------------------");
 
   Wire.begin(21, 22);
 
-  // DS18B20
+  // ── DS18B20 ───────────────────────────────────────────────
   tempSensor.begin();
-  Serial.println("[DS18B20] Temperature sensor ready");
+  int deviceCount = tempSensor.getDeviceCount();
+  Serial.printf("[DS18B20] Found %d device(s)\n", deviceCount);
+  if (deviceCount == 0) {
+    Serial.println("[DS18B20] WARNING: No sensor found — check wiring and 4.7kΩ pull-up");
+  }
 
-  // MAX30102
+  // ── MAX30102 ──────────────────────────────────────────────
   if (!particleSensor.begin(Wire, I2C_SPEED_FAST)) {
-    Serial.println("[MAX30102] NOT FOUND - check SDA=21 SCL=22");
+    Serial.println("[MAX30102] NOT FOUND — check SDA=21 SCL=22 and 3.3V power");
     sensorFound = false;
   } else {
-    Serial.println("[MAX30102] Found - place finger on sensor");
-    particleSensor.setup();
-    particleSensor.setPulseAmplitudeRed(0x1F);
-    particleSensor.setPulseAmplitudeGreen(0);
+    Serial.println("[MAX30102] Sensor detected");
+    /*
+     * Setup for SpO2 measurement:
+     *   - Enable both RED and IR LEDs
+     *   - sampleAverage=4, ledMode=2 (RED+IR), sampleRate=100, pulseWidth=411, adcRange=4096
+     *   - Higher LED amplitude for better perfusion index
+     */
+    particleSensor.setup(
+      /*ledBrightness=*/ 60,
+      /*sampleAverage=*/ 4,
+      /*ledMode=*/       2,       // 2 = RED + IR (required for SpO2)
+      /*sampleRate=*/    100,
+      /*pulseWidth=*/    411,
+      /*adcRange=*/      4096
+    );
+    particleSensor.setPulseAmplitudeRed(0x2F);
+    particleSensor.setPulseAmplitudeIR(0x2F);
     sensorFound = true;
+    Serial.println("[MAX30102] Configured: RED+IR mode, 100 Hz, 4096 ADC range");
+    Serial.println("[MAX30102] Place index finger firmly on sensor");
   }
 
   connectWiFi();
 
   Serial.println("--------------------------------------------");
-  Serial.println("[SYSTEM] Ready - sending every 3 seconds");
+  Serial.println("[SYSTEM] Ready — sending every 3 seconds");
+  Serial.println("[SYSTEM] SpO2 readings are ESTIMATES — not clinically validated");
   Serial.println("============================================\n");
 }
 
 // ─────────────────────────────────────────────────────────────
 void loop() {
 
-  // WiFi watchdog – reconnect if dropped
+  // WiFi watchdog
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("[WiFi] Disconnected – reconnecting...");
+    Serial.println("[WiFi] Connection lost — reconnecting...");
     connectWiFi();
   }
 
-  // Temperature
+  // ── Temperature ───────────────────────────────────────────
   tempSensor.requestTemperatures();
   float temp = tempSensor.getTempCByIndex(0);
-  if (temp <= -100.0 || temp == 85.0) temp = 36.5;
+  bool  tempValid = (temp > -100.0f && temp != 85.0f);  // 85°C = DS18B20 error code
 
-  // Heart rate + SpO2
+  if (!tempValid) {
+    Serial.println("[DS18B20] Invalid reading — check wiring");
+  }
+
+  // ── MAX30102 ──────────────────────────────────────────────
+  bool fingerDetected = false;
+  bool hrValid        = false;
+  bool spValid        = false;
+  int  hrReading      = 0;
+  int  spo2Reading    = -1;
+
   if (sensorFound) {
-    long irValue = particleSensor.getIR();
-    if (irValue > 10000) {
+    long irValue  = particleSensor.getIR();
+    long redValue = particleSensor.getRed();
+
+    fingerDetected = (irValue > FINGER_THRESHOLD);
+
+    if (fingerDetected) {
+      // ── Heart rate ───────────────────────────────────────
       if (checkForBeat(irValue)) {
         long delta = millis() - lastBeat;
         lastBeat   = millis();
-        beatsPerMinute = 60.0 / (delta / 1000.0);
-        if (beatsPerMinute > 20 && beatsPerMinute < 255) {
-          beatAvg = (int)((beatAvg * 0.75) + (beatsPerMinute * 0.25));
+        float bpm  = 60.0f / (delta / 1000.0f);
+
+        // Physiological range check
+        if (bpm >= 30 && bpm <= 220) {
+          beatBuf[beatBufIdx % 8] = (int)bpm;
+          beatBufIdx++;
+          if (beatBufIdx >= 8) beatBufReady = true;
+
+          if (beatBufReady) {
+            long sum = 0;
+            for (int i = 0; i < 8; i++) sum += beatBuf[i];
+            beatAvg = (int)(sum / 8);
+            hrValid = true;
+          }
         }
       }
-      spo2 = random(95, 100);
+
+      // ── SpO2 sample collection ───────────────────────────
+      irSamples[sampleIdx % SPO2_SAMPLES]  = irValue;
+      redSamples[sampleIdx % SPO2_SAMPLES] = redValue;
+      sampleIdx++;
+
+      if (sampleIdx >= SPO2_SAMPLES) {
+        int est = calculateSpO2();
+        if (est >= 70 && est <= 100) {
+          spo2Estimate = est;
+          spo2Valid    = true;
+          spValid      = true;
+          spo2Reading  = spo2Estimate;
+        }
+        sampleIdx = 0;   // reset buffer for next calculation cycle
+      }
+
+      hrReading = beatAvg;
+
     } else {
-      beatAvg = random(65, 95);
-      spo2    = random(95, 100);
+      // No finger — reset everything
+      beatBufIdx   = 0;
+      beatBufReady = false;
+      beatAvg      = 0;
+      sampleIdx    = 0;
+      spo2Estimate = -1;
+      spo2Valid    = false;
+      Serial.println("[MAX30102] No finger detected — waiting...");
     }
-  } else {
-    beatAvg = random(65, 95);
-    spo2    = random(95, 100);
+
+    Serial.printf("[VITALS] HR:%s | SpO2:%s | Temp:%s | Finger:%s | WiFi:%s\n",
+      hrValid   ? String(hrReading).c_str()                         : "N/A",
+      spValid   ? (String(spo2Reading) + "%(est)").c_str()          : "N/A",
+      tempValid ? (String(temp, 1) + "C").c_str()                   : "N/A",
+      fingerDetected ? "YES" : "NO",
+      WiFi.status() == WL_CONNECTED ? "OK" : "OFFLINE"
+    );
   }
 
-  Serial.printf("[VITALS] HR:%d BPM | SpO2:%d%% | Temp:%.1fC | %s\n",
-    beatAvg, spo2, temp,
-    WiFi.status() == WL_CONNECTED ? "CONNECTED" : "OFFLINE");
-
+  // ── Send every SEND_INTERVAL_MS ───────────────────────────
   unsigned long now = millis();
-  if (now - lastSendTime >= SEND_INTERVAL) {
+  if (now - lastSendTime >= SEND_INTERVAL_MS) {
     lastSendTime = now;
-    sendVitals(temp, beatAvg, spo2);
+    sendVitals(temp, tempValid, hrReading, hrValid, spo2Reading, spValid, fingerDetected);
   }
 
-  delay(100);
+  delay(10);   // yield, do not use delay(100) — slows sample collection
 }

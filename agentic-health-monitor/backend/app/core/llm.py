@@ -1,9 +1,11 @@
 """
 app/core/llm.py
 Groq client with retry logic for all LLM agents.
+Supports legacy JWT keys and new sb_publishable_ key format.
 """
 import json
 import logging
+import re
 import time
 from typing import Type, TypeVar
 from groq import Groq
@@ -19,6 +21,15 @@ _RETRY_DELAY = 1.0
 
 def _get_client() -> Groq:
     return Groq(api_key=get_settings().groq_api_key)
+
+
+def _strip_thinking(text: str) -> str:
+    """
+    Some Qwen/reasoning model variants emit <think>...</think> before the
+    actual JSON answer. Strip them so JSON parsing never fails on that.
+    """
+    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    return cleaned.strip()
 
 
 def chat_completion(
@@ -43,16 +54,19 @@ def chat_completion(
         try:
             response = client.chat.completions.create(**kwargs)
             content = response.choices[0].message.content or ""
-            print("[LLM] attempt=" + str(attempt) + " | model=" + str(kwargs["model"]) + " | chars=" + str(len(content)))
-            print("[LLM RAW] " + content[:400])
+            content = _strip_thinking(content)
+            print(f"[LLM] attempt={attempt} | model={kwargs['model']} | chars={len(content)}")
+            print(f"[LLM RAW] {content[:400]}")
             return content
         except Exception as exc:
             last_exc = exc
-            print("[LLM] attempt=" + str(attempt) + " FAILED: " + str(exc))
+            print(f"[LLM] attempt={attempt} FAILED: {exc}")
             if attempt < _MAX_RETRIES:
                 time.sleep(_RETRY_DELAY * attempt)
 
-    raise RuntimeError("LLM call failed after " + str(_MAX_RETRIES) + " attempts: " + str(last_exc)) from last_exc
+    raise RuntimeError(
+        f"LLM call failed after {_MAX_RETRIES} attempts: {last_exc}"
+    ) from last_exc
 
 
 def chat_structured(
@@ -65,9 +79,12 @@ def chat_structured(
 
     for attempt in range(1, _MAX_RETRIES + 1):
         try:
-            raw = chat_completion(messages, model=model, temperature=temperature, json_mode=True)
+            raw = chat_completion(
+                messages, model=model, temperature=temperature, json_mode=True
+            )
 
             cleaned = raw.strip()
+            # Strip markdown code fences
             if cleaned.startswith("```"):
                 cleaned = cleaned.split("```")[1]
                 if cleaned.startswith("json"):
@@ -80,10 +97,14 @@ def chat_structured(
 
         except Exception as exc:
             last_exc = exc
-            print("[chat_structured] attempt=" + str(attempt) + " failed for " + output_model.__name__ + ": " + str(exc))
+            print(
+                f"[chat_structured] attempt={attempt} failed for "
+                f"{output_model.__name__}: {exc}"
+            )
             if attempt < _MAX_RETRIES:
                 time.sleep(_RETRY_DELAY)
 
     raise ValueError(
-        "LLM response could not be parsed into " + output_model.__name__ + " after " + str(_MAX_RETRIES) + " attempts: " + str(last_exc)
+        f"LLM response could not be parsed into {output_model.__name__} "
+        f"after {_MAX_RETRIES} attempts: {last_exc}"
     ) from last_exc

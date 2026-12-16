@@ -1,61 +1,81 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import {
+  AreaChart, Area, XAxis, YAxis, CartesianGrid,
+  Tooltip, ResponsiveContainer,
+} from 'recharts'
 import PageShell from '../components/PageShell.jsx'
 import { getLatestVitals, getVitalsHistory } from '../services/api.js'
 
-const POLL_INTERVAL = 3000   // ms — matches ESP32 send interval
+const POLL_INTERVAL = 3000  // ms — matches ESP32 send interval
 
 const cardStyle  = { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '1rem' }
 const alertStyle = { background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: '0.75rem' }
+const warnStyle  = { background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.3)',  borderRadius: '0.75rem' }
 
-// ── Vital card ────────────────────────────────────────────────────────────────
-function VitalCard({ icon, label, value, unit, normal, color, alert }) {
+// ── Vital card ────────────────────────────────────────────────
+function VitalCard({ icon, label, value, unit, normal, color, alert, warning, warningMsg }) {
   const hasAlert = !!alert
+  const hasWarn  = !hasAlert && !!warning
   return (
     <div className="p-5 flex flex-col gap-3 transition-all duration-300"
       style={{
         ...cardStyle,
-        borderColor: hasAlert ? 'rgba(239,68,68,0.5)' : color + '33',
-        boxShadow: hasAlert ? '0 0 18px rgba(239,68,68,0.15)' : `0 0 12px ${color}18`,
+        borderColor: hasAlert ? 'rgba(239,68,68,0.5)' : hasWarn ? 'rgba(245,158,11,0.4)' : color + '33',
+        boxShadow:   hasAlert ? '0 0 18px rgba(239,68,68,0.15)' : `0 0 12px ${color}18`,
       }}>
       <div className="flex items-center justify-between">
         <span className="text-2xl">{icon}</span>
         {hasAlert
           ? <span className="text-xs font-bold px-2 py-0.5 rounded-full animate-pulse"
               style={{ background: 'rgba(239,68,68,0.2)', color: '#f87171' }}>ALERT</span>
-          : value != null
-            ? <span className="text-xs font-semibold px-2 py-0.5 rounded-full"
-                style={{ background: color + '22', color }}>LIVE</span>
-            : <span className="text-xs text-slate-500">—</span>
+          : hasWarn
+            ? <span className="text-xs font-bold px-2 py-0.5 rounded-full"
+                style={{ background: 'rgba(245,158,11,0.2)', color: '#fbbf24' }}>UNVALIDATED</span>
+            : value != null
+              ? <span className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                  style={{ background: color + '22', color }}>LIVE</span>
+              : <span className="text-xs text-slate-500">—</span>
         }
       </div>
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">{label}</p>
         <div className="flex items-end gap-1.5">
-          <span className="text-3xl font-black" style={{ color: hasAlert ? '#f87171' : value != null ? color : '#475569' }}>
+          <span className="text-3xl font-black"
+            style={{ color: hasAlert ? '#f87171' : value != null ? color : '#475569' }}>
             {value != null ? value : '—'}
           </span>
           {value != null && <span className="text-sm text-slate-400 mb-1">{unit}</span>}
         </div>
         <p className="text-xs text-slate-500 mt-1">{normal}</p>
+        {hasWarn && warningMsg && (
+          <p className="text-xs mt-1" style={{ color: '#fbbf24' }}>{warningMsg}</p>
+        )}
       </div>
     </div>
   )
 }
 
-// ── Sparkline chart ───────────────────────────────────────────────────────────
+// ── Sparkline ─────────────────────────────────────────────────
 function Sparkline({ data, dataKey, color, label }) {
   if (!data?.length) return null
-  const chartData = [...data].reverse().map((d, i) => ({
-    i,
-    value: d[dataKey],
-    time: d.timestamp ? new Date(d.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '',
-  })).filter(d => d.value != null)
+  const chartData = [...data].reverse()
+    .map((d, i) => ({
+      i,
+      value: d[dataKey],
+      time: d.timestamp
+        ? new Date(d.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : '',
+    }))
+    .filter(d => d.value != null)
+
+  if (!chartData.length) return null
 
   return (
     <div className="p-4" style={cardStyle}>
-      <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color }}>{label} trend</p>
+      <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color }}>
+        {label} trend
+      </p>
       <ResponsiveContainer width="100%" height={80}>
         <AreaChart data={chartData} margin={{ top: 4, right: 4, left: -28, bottom: 0 }}>
           <defs>
@@ -72,21 +92,21 @@ function Sparkline({ data, dataKey, color, label }) {
             labelStyle={{ color: '#94a3b8' }}
             itemStyle={{ color }}
           />
-          <Area type="monotone" dataKey="value" stroke={color} strokeWidth={2} fill={`url(#grad-${dataKey})`} dot={false} />
+          <Area type="monotone" dataKey="value" stroke={color} strokeWidth={2}
+            fill={`url(#grad-${dataKey})`} dot={false} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
   )
 }
 
-// ── Main page ─────────────────────────────────────────────────────────────────
+// ── Main page ─────────────────────────────────────────────────
 export default function LiveMonitor() {
   const navigate = useNavigate()
-  const [latest, setLatest]   = useState(null)
-  const [history, setHistory] = useState([])
-  const [status, setStatus]   = useState('connecting')   // connecting | live | offline
+  const [latest,   setLatest]   = useState(null)
+  const [history,  setHistory]  = useState([])
+  const [status,   setStatus]   = useState('connecting')
   const [lastSeen, setLastSeen] = useState(null)
-  const [autoFillDone, setAutoFillDone] = useState(false)
   const timerRef = useRef(null)
 
   const fetchData = useCallback(async () => {
@@ -119,21 +139,29 @@ export default function LiveMonitor() {
     navigate('/symptom-form', { state: { prefillVitals: latest } })
   }
 
-  const statusConfig = {
+  const sc = {
     connecting: { color: '#fbbf24', label: 'Connecting…',  dot: 'animate-pulse' },
     live:       { color: '#34d399', label: 'Live',          dot: 'animate-pulse' },
     offline:    { color: '#f87171', label: 'No Device',     dot: '' },
-  }
-  const sc = statusConfig[status]
+  }[status]
 
   const hr   = latest?.heartRate
   const sp   = latest?.spo2
   const temp = latest?.temperature
-  const alerts = latest?.alerts || []
 
-  const hrAlert   = hr   != null && (hr > 120 || hr < 40)
-  const spo2Alert = sp   != null && sp < 92
-  const tempAlert = temp != null && (temp > 50 ? temp > 101 : temp > 38.5)
+  // Quality flags from firmware
+  const fingerDetected = latest?.fingerDetected
+  const spo2Valid      = latest?.spo2Valid
+  const tempValid      = latest?.tempValid
+
+  const alerts     = latest?.alerts || []
+  const hrAlert    = hr   != null && (hr > 120 || hr < 40)
+  const spo2Alert  = sp   != null && sp < 92
+  const tempAlert  = temp != null && (temp > 50 ? temp > 101 : temp > 38.5)
+
+  // Warn if reading is present but marked unvalidated
+  const spo2Warn = sp != null && spo2Valid === false
+  const hrWarn   = hr != null && fingerDetected === false
 
   return (
     <PageShell
@@ -155,6 +183,16 @@ export default function LiveMonitor() {
             )}
           </div>
           <div className="flex items-center gap-3">
+            {/* Finger detection indicator */}
+            {latest != null && (
+              <span className="text-xs px-2 py-1 rounded-lg font-semibold"
+                style={fingerDetected
+                  ? { background: 'rgba(52,211,153,0.15)', color: '#34d399', border: '1px solid rgba(52,211,153,0.3)' }
+                  : { background: 'rgba(248,113,113,0.15)', color: '#f87171', border: '1px solid rgba(248,113,113,0.3)' }
+                }>
+                {fingerDetected ? '👆 Finger detected' : '✋ No finger'}
+              </span>
+            )}
             <span className="text-xs text-slate-500">Auto-refresh every 3s</span>
             {status === 'live' && (
               <button onClick={handleUseForAssessment} className="btn-primary px-4 py-2 text-xs">
@@ -167,48 +205,50 @@ export default function LiveMonitor() {
           </div>
         </div>
 
+        {/* SpO2 disclaimer */}
+        {sp != null && (
+          <div className="flex items-start gap-3 p-3 rounded-xl" style={warnStyle}>
+            <span className="text-sm">ℹ️</span>
+            <p className="text-xs text-amber-300 leading-relaxed">
+              <strong>SpO2 Disclaimer:</strong> The SpO2 reading is an <em>estimated value</em> using
+              the R-ratio method. It has <strong>not</strong> been clinically validated against a
+              certified pulse oximeter. Do not use for medical decisions.
+            </p>
+          </div>
+        )}
+
         {/* Alerts */}
         {alerts.length > 0 && (
           <div className="p-4 space-y-2" style={alertStyle}>
             <p className="text-xs font-bold uppercase tracking-wider text-red-400 mb-2">🚨 Active Alerts</p>
-            {alerts.map((a, i) => (
-              <p key={i} className="text-sm text-red-300">{a}</p>
-            ))}
+            {alerts.map((a, i) => <p key={i} className="text-sm text-red-300">{a}</p>)}
           </div>
         )}
 
         {/* Vital cards */}
         <div className="grid gap-4 sm:grid-cols-3">
           <VitalCard
-            icon="❤️"
-            label="Heart Rate"
-            value={hr}
-            unit="BPM"
-            normal="Normal: 60–100 BPM"
-            color="#f87171"
-            alert={hrAlert}
+            icon="❤️" label="Heart Rate"
+            value={hr} unit="BPM" normal="Normal: 60–100 BPM"
+            color="#f87171" alert={hrAlert}
+            warning={hrWarn} warningMsg="No finger on sensor"
           />
           <VitalCard
-            icon="🫁"
-            label="SpO2"
-            value={sp}
-            unit="%"
-            normal="Normal: 95–100%"
-            color="#60a5fa"
-            alert={spo2Alert}
+            icon="🫁" label="SpO2"
+            value={sp} unit="%" normal="Normal: 95–100%"
+            color="#60a5fa" alert={spo2Alert}
+            warning={spo2Warn} warningMsg="Estimated value — not medically validated"
           />
           <VitalCard
-            icon="🌡️"
-            label="Temperature"
-            value={temp}
-            unit={temp != null && temp > 50 ? '°F' : '°C'}
+            icon="🌡️" label="Temperature"
+            value={temp} unit={temp != null && temp > 50 ? '°F' : '°C'}
             normal="Normal: 36.1–37.2°C"
-            color="#34d399"
-            alert={tempAlert}
+            color="#34d399" alert={tempAlert}
+            warning={tempValid === false} warningMsg="Sensor error — check DS18B20 wiring"
           />
         </div>
 
-        {/* Sparkline charts */}
+        {/* Sparklines */}
         {history.length > 1 && (
           <div className="grid gap-4 sm:grid-cols-3">
             <Sparkline data={history} dataKey="heartRate"   color="#f87171" label="Heart Rate" />
@@ -217,18 +257,20 @@ export default function LiveMonitor() {
           </div>
         )}
 
-        {/* No device state */}
+        {/* Offline state */}
         {status === 'offline' && (
           <div className="p-10 text-center" style={cardStyle}>
             <div className="text-5xl mb-4">📡</div>
             <p className="text-white font-semibold mb-2">No ESP32 device connected</p>
-            <p className="text-sm text-slate-400 mb-1">Make sure your ESP32 is powered on and connected to WiFi.</p>
+            <p className="text-sm text-slate-400 mb-1">
+              Make sure your ESP32 is powered on, your finger is on the MAX30102, and the device is on the same WiFi network.
+            </p>
             <p className="text-xs text-slate-500 font-mono mt-3">
-              ESP32 should POST to: <span className="text-cyan-400">POST /esp32/vitals</span>
+              ESP32 POSTs to: <span className="text-cyan-400">POST /esp32/vitals</span>
             </p>
             <div className="mt-4 p-3 rounded-xl text-left text-xs font-mono text-slate-400 mx-auto max-w-sm"
               style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
-              {`{ "heartRate": 88, "spo2": 97,\n  "temperature": 36.8,\n  "deviceId": "ESP32_ROOM_1" }`}
+              {`{\n  "heartRate": 82,\n  "spo2": 97,\n  "temperature": 36.8,\n  "deviceId": "ESP32_ROOM_1",\n  "fingerDetected": true,\n  "spo2Valid": true,\n  "tempValid": true\n}`}
             </div>
           </div>
         )}
@@ -245,8 +287,9 @@ export default function LiveMonitor() {
                     <th className="text-center pb-2 font-semibold">HR (BPM)</th>
                     <th className="text-center pb-2 font-semibold">SpO2 (%)</th>
                     <th className="text-center pb-2 font-semibold">Temp</th>
+                    <th className="text-center pb-2 font-semibold">Finger</th>
                     <th className="text-left pb-2 font-semibold">Device</th>
-                    <th className="text-left pb-2 font-semibold">Alerts</th>
+                    <th className="text-left pb-2 font-semibold">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -259,29 +302,42 @@ export default function LiveMonitor() {
                           {r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '—'}
                         </td>
                         <td className="py-2 text-center font-bold"
-                          style={{ color: r.heartRate > 120 || r.heartRate < 40 ? '#f87171' : '#f9a8d4' }}>
+                          style={{ color: (r.heartRate > 120 || r.heartRate < 40) ? '#f87171' : '#f9a8d4' }}>
                           {r.heartRate ?? '—'}
                         </td>
                         <td className="py-2 text-center font-bold"
                           style={{ color: r.spo2 < 92 ? '#f87171' : '#93c5fd' }}>
-                          {r.spo2 ?? '—'}
+                          {r.spo2 != null ? `${r.spo2}` : '—'}
+                          {r.spo2 != null && r.spo2Valid === false && (
+                            <span className="text-amber-400 ml-1">~</span>
+                          )}
                         </td>
-                        <td className="py-2 text-center font-bold"
-                          style={{ color: '#6ee7b7' }}>
-                          {r.temperature != null ? `${r.temperature}${r.temperature > 50 ? '°F' : '°C'}` : '—'}
+                        <td className="py-2 text-center font-bold" style={{ color: '#6ee7b7' }}>
+                          {r.temperature != null
+                            ? `${r.temperature}${r.temperature > 50 ? '°F' : '°C'}`
+                            : '—'}
+                        </td>
+                        <td className="py-2 text-center">
+                          {r.fingerDetected === true
+                            ? <span className="text-emerald-400">✓</span>
+                            : r.fingerDetected === false
+                              ? <span className="text-red-400">✗</span>
+                              : <span className="text-slate-500">—</span>}
                         </td>
                         <td className="py-2 text-slate-500 font-mono">{r.deviceId || '—'}</td>
                         <td className="py-2">
                           {hasAlert
                             ? <span className="text-red-400 font-semibold">⚠️ {r.alerts.length}</span>
-                            : <span className="text-emerald-400">✓ OK</span>
-                          }
+                            : <span className="text-emerald-400">✓ OK</span>}
                         </td>
                       </tr>
                     )
                   })}
                 </tbody>
               </table>
+              <p className="text-xs text-slate-600 mt-3">
+                ~ SpO2 values marked with ~ are estimated via R-ratio and are not clinically validated.
+              </p>
             </div>
           </div>
         )}

@@ -1,4 +1,28 @@
-Chest pain guidelines:
-- Chest pain can signal cardiac risk.
-- Seek immediate help if pain is severe, radiates, or is associated with breathlessness.
-- Keep emergency contacts available.
+SOURCE: Chest Pain Clinical Triage Guidelines
+
+Chest pain is one of the most common emergency presentations. It can range from benign musculoskeletal causes to life-threatening cardiac emergencies.
+
+CARDIAC CAUSES:
+Acute Myocardial Infarction (Heart Attack): Presents as severe crushing, squeezing, or pressure-like chest pain radiating to the left arm, jaw, neck, or back. Associated symptoms include sweating, nausea, shortness of breath, and palpitations. This is a medical emergency requiring immediate 911 activation.
+
+Unstable Angina: Chest pain at rest or worsening pattern of exertion-related chest pain. Pain may be described as tightness or pressure. EKG and troponin testing required urgently.
+
+Aortic Dissection: Sudden tearing or ripping pain radiating to the back. Unequal blood pressure between arms is a key sign. Requires immediate CT angiography.
+
+PULMONARY CAUSES:
+Pulmonary Embolism: Sudden-onset pleuritic chest pain (worsens with breathing) with shortness of breath. Risk factors include recent immobility, surgery, or clotting disorders. D-dimer and CT pulmonary angiography are diagnostic.
+
+Pneumothorax: Sharp sudden chest pain with decreased breath sounds on one side. May occur spontaneously in tall, thin young males.
+
+GASTROINTESTINAL CAUSES:
+GERD and esophageal spasm can mimic cardiac pain. Typically burning quality, related to meals, relieved by antacids.
+
+RED FLAGS requiring immediate emergency care:
+- Pain radiating to arm, jaw, or back
+- Associated diaphoresis (sweating) or vomiting
+- Sudden severe pain reaching maximum intensity instantly
+- Shortness of breath at rest
+- Signs of shock: pallor, cold sweat, low blood pressure
+
+TRIAGE RECOMMENDATION:
+Any chest pain with radiation, diaphoresis, or shortness of breath should be treated as cardiac until proven otherwise.
