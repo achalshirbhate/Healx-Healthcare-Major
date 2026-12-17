@@ -64,14 +64,13 @@ export default function SymptomForm() {
       }
       setForm((c) => ({
         ...c,
-        // Temperature is real (DS18B20) — always safe to auto-fill
         temperature: data.temperature != null ? String(data.temperature) : c.temperature,
-        // HR and SpO2 may be simulated — auto-fill but status will warn user
-        heart_rate: data.heartRate != null ? String(data.heartRate) : c.heart_rate,
-        spo2: data.spo2 != null ? String(data.spo2) : c.spo2,
+        heart_rate:  data.heartRate   != null ? String(data.heartRate)   : c.heart_rate,
+        spo2:        data.spo2        != null ? String(data.spo2)        : c.spo2,
       }))
-      // Distinguish real vs simulated fill for the status message
-      setEsp32Status(data.source === 'simulated' ? 'simulated' : 'success')
+      // Only mark success if at least one value was filled
+      const anyFilled = data.temperature != null || data.heartRate != null || data.spo2 != null
+      setEsp32Status(anyFilled ? 'success' : 'error')
     } catch {
       setEsp32Status('error')
     }
@@ -183,17 +182,6 @@ export default function SymptomForm() {
             </button>
           </div>
           <p className="text-xs text-slate-500 mb-2">{t('symptomForm.vitalsHint')}</p>
-          {esp32Status === 'success' && (
-            <p className="text-xs text-emerald-400 mb-3">{t('symptomForm.esp32Success')}</p>
-          )}
-          {esp32Status === 'simulated' && (
-            <div className="mb-3 p-2 rounded-lg text-xs" style={{ background: 'rgba(139,92,246,0.12)', border: '1px solid rgba(139,92,246,0.3)', color: '#c4b5fd' }}>
-              ⚠️ <strong>Temperature</strong> filled from real DS18B20 sensor. <strong>Heart Rate and SpO2 are simulated random values</strong> — review or clear them before submitting an assessment.
-            </div>
-          )}
-          {esp32Status === 'error' && (
-            <p className="text-xs text-amber-400 mb-3">{t('symptomForm.esp32Error')}</p>
-          )}
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             <Field label={t('symptomForm.bp')}>
               <input name="bp" value={form.bp} onChange={handleChange} placeholder={t('symptomForm.bpPlaceholder')} className="input-field" />

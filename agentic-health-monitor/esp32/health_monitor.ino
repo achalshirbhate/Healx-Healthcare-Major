@@ -201,7 +201,10 @@ void generateRandomVitals() {
 // The source field tells the backend whether HR/SpO2 are real or simulated.
 // ==========================================
 
-void sendVitals(float temperature) {
+// sendVitals now always sends — even when DS18B20 is unavailable.
+// temperature = -999.0 means sensor error; we include tempValid=false
+// so the backend and frontend know the value is not usable.
+void sendVitals(float temperature, bool tempValid) {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[HTTP] No WiFi — skipping this cycle");
     return;
@@ -218,22 +221,22 @@ void sendVitals(float temperature) {
   doc["heartRate"] = heartRate;
   doc["spo2"]      = spo2;
 
-  // REAL value from DS18B20
-  doc["temperature"] = temperature;
+  // REAL value from DS18B20 — only include if valid
+  if (tempValid && temperature > -100.0) {
+    doc["temperature"] = temperature;
+  }
+  // If tempValid=false, temperature key is omitted → backend stores null
 
   // Device identifier
   doc["deviceId"] = DEVICE_ID;
 
-  // Source flag: "simulated" because HR and SpO2 are random.
-  // Change to "real" only when real MAX30102 algorithms are implemented.
+  // Source flag
   doc["source"] = "simulated";
 
-  // Quality flags — always false for HR/SpO2 since they are simulated.
-  // tempValid = true because DS18B20 is real (we only call sendVitals
-  // when temperature is a valid reading).
-  doc["fingerDetected"] = false;    // no real finger detection
-  doc["spo2Valid"]      = false;    // simulated, not validated
-  doc["tempValid"]      = true;     // DS18B20 real reading
+  // Quality flags
+  doc["fingerDetected"] = false;
+  doc["spo2Valid"]      = false;
+  doc["tempValid"]      = tempValid;
 
   String body;
   serializeJson(doc, body);
@@ -326,6 +329,7 @@ void loop() {
 
   // --- STEP 1: Read REAL temperature from DS18B20 ---
   float temperature = readTemperature();
+  bool  tempValid   = (temperature > -100.0f && temperature != 85.0f);
 
   // --- STEP 2: Generate SIMULATED HR and SpO2 ---
   generateRandomVitals();
@@ -352,13 +356,9 @@ void loop() {
   unsigned long now = millis();
   if (now - lastSendTime >= SEND_INTERVAL) {
     lastSendTime = now;
-
-    if (temperature != -999.0) {
-      sendVitals(temperature);
-    } else {
-      Serial.println("[HTTP] SKIPPED — DS18B20 error, not sending this cycle");
-      Serial.println("[HTTP] Fix: check GPIO4 wiring and 4.7kΩ pull-up resistor");
-    }
+    // Always send — HR and SpO2 are always available (simulated).
+    // tempValid tells the backend whether temperature is usable.
+    sendVitals(temperature, tempValid);
   }
 
   delay(100);
