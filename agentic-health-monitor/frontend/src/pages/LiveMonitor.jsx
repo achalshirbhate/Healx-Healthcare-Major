@@ -5,37 +5,73 @@ import {
   Tooltip, ResponsiveContainer,
 } from 'recharts'
 import PageShell from '../components/PageShell.jsx'
-import { getLatestVitals, getVitalsHistory } from '../services/api.js'
+import { getLatestVitals, getVitalsHistory, getVitalsStatus } from '../services/api.js'
 
 const POLL_INTERVAL = 3000  // ms — matches ESP32 send interval
 
 const cardStyle  = { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '1rem' }
-const alertStyle = { background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: '0.75rem' }
-const warnStyle  = { background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.3)',  borderRadius: '0.75rem' }
+const alertStyle = { background: 'rgba(239,68,68,0.12)',   border: '1px solid rgba(239,68,68,0.35)',  borderRadius: '0.75rem' }
+const warnStyle  = { background: 'rgba(245,158,11,0.10)',  border: '1px solid rgba(245,158,11,0.3)',  borderRadius: '0.75rem' }
+const simStyle   = { background: 'rgba(139,92,246,0.12)',  border: '1px solid rgba(139,92,246,0.35)', borderRadius: '0.75rem' }
+
+// ── Source badge ──────────────────────────────────────────────
+function SourceBadge({ source }) {
+  if (!source) return null
+  if (source === 'simulated') {
+    return (
+      <span className="text-xs font-bold px-2 py-0.5 rounded-full"
+        style={{ background: 'rgba(139,92,246,0.2)', color: '#c4b5fd' }}>
+        SIM
+      </span>
+    )
+  }
+  if (source === 'real') {
+    return (
+      <span className="text-xs font-bold px-2 py-0.5 rounded-full"
+        style={{ background: 'rgba(52,211,153,0.2)', color: '#34d399' }}>
+        REAL
+      </span>
+    )
+  }
+  return null
+}
 
 // ── Vital card ────────────────────────────────────────────────
-function VitalCard({ icon, label, value, unit, normal, color, alert, warning, warningMsg }) {
-  const hasAlert = !!alert
-  const hasWarn  = !hasAlert && !!warning
+function VitalCard({ icon, label, value, unit, normal, color, alert, warning, warningMsg, source, isHrOrSpo2 }) {
+  const hasAlert   = !!alert
+  const hasWarn    = !hasAlert && !!warning
+  const isSimulated = source === 'simulated' && isHrOrSpo2
+
   return (
     <div className="p-5 flex flex-col gap-3 transition-all duration-300"
       style={{
         ...cardStyle,
-        borderColor: hasAlert ? 'rgba(239,68,68,0.5)' : hasWarn ? 'rgba(245,158,11,0.4)' : color + '33',
-        boxShadow:   hasAlert ? '0 0 18px rgba(239,68,68,0.15)' : `0 0 12px ${color}18`,
+        borderColor: hasAlert
+          ? 'rgba(239,68,68,0.5)'
+          : isSimulated
+            ? 'rgba(139,92,246,0.4)'
+            : hasWarn
+              ? 'rgba(245,158,11,0.4)'
+              : color + '33',
+        boxShadow: hasAlert
+          ? '0 0 18px rgba(239,68,68,0.15)'
+          : `0 0 12px ${color}18`,
       }}>
       <div className="flex items-center justify-between">
         <span className="text-2xl">{icon}</span>
         {hasAlert
           ? <span className="text-xs font-bold px-2 py-0.5 rounded-full animate-pulse"
               style={{ background: 'rgba(239,68,68,0.2)', color: '#f87171' }}>ALERT</span>
-          : hasWarn
+          : isSimulated
             ? <span className="text-xs font-bold px-2 py-0.5 rounded-full"
-                style={{ background: 'rgba(245,158,11,0.2)', color: '#fbbf24' }}>UNVALIDATED</span>
-            : value != null
-              ? <span className="text-xs font-semibold px-2 py-0.5 rounded-full"
-                  style={{ background: color + '22', color }}>LIVE</span>
-              : <span className="text-xs text-slate-500">—</span>
+                style={{ background: 'rgba(139,92,246,0.2)', color: '#c4b5fd' }}>SIMULATED</span>
+            : hasWarn
+              ? <span className="text-xs font-bold px-2 py-0.5 rounded-full"
+                  style={{ background: 'rgba(245,158,11,0.2)', color: '#fbbf24' }}>UNVALIDATED</span>
+              : value != null
+                ? <span className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                    style={{ background: color + '22', color }}>LIVE</span>
+                : <span className="text-xs text-slate-500">—</span>
         }
       </div>
       <div>
@@ -48,7 +84,12 @@ function VitalCard({ icon, label, value, unit, normal, color, alert, warning, wa
           {value != null && <span className="text-sm text-slate-400 mb-1">{unit}</span>}
         </div>
         <p className="text-xs text-slate-500 mt-1">{normal}</p>
-        {hasWarn && warningMsg && (
+        {isSimulated && (
+          <p className="text-xs mt-1" style={{ color: '#c4b5fd' }}>
+            Random value — software test only. Not from sensor.
+          </p>
+        )}
+        {hasWarn && warningMsg && !isSimulated && (
           <p className="text-xs mt-1" style={{ color: '#fbbf24' }}>{warningMsg}</p>
         )}
       </div>
@@ -103,17 +144,19 @@ function Sparkline({ data, dataKey, color, label }) {
 // ── Main page ─────────────────────────────────────────────────
 export default function LiveMonitor() {
   const navigate = useNavigate()
-  const [latest,   setLatest]   = useState(null)
-  const [history,  setHistory]  = useState([])
-  const [status,   setStatus]   = useState('connecting')
-  const [lastSeen, setLastSeen] = useState(null)
+  const [latest,       setLatest]       = useState(null)
+  const [history,      setHistory]      = useState([])
+  const [deviceStatus, setDeviceStatus] = useState(null)
+  const [status,       setStatus]       = useState('connecting')
+  const [lastSeen,     setLastSeen]     = useState(null)
   const timerRef = useRef(null)
 
   const fetchData = useCallback(async () => {
     try {
-      const [latestRes, histRes] = await Promise.all([
+      const [latestRes, histRes, statusRes] = await Promise.all([
         getLatestVitals(),
         getVitalsHistory(30),
+        getVitalsStatus(),
       ])
       const data = latestRes?.data
       if (data && Object.keys(data).length > 0) {
@@ -124,6 +167,7 @@ export default function LiveMonitor() {
         setStatus('offline')
       }
       setHistory(histRes?.data || [])
+      setDeviceStatus(statusRes?.status || null)
     } catch {
       setStatus('offline')
     }
@@ -145,28 +189,32 @@ export default function LiveMonitor() {
     offline:    { color: '#f87171', label: 'No Device',     dot: '' },
   }[status]
 
-  const hr   = latest?.heartRate
-  const sp   = latest?.spo2
-  const temp = latest?.temperature
+  const hr            = latest?.heartRate
+  const sp            = latest?.spo2
+  const temp          = latest?.temperature
+  const source        = latest?.source || 'unknown'
+  const isSimulated   = source === 'simulated'
 
   // Quality flags from firmware
   const fingerDetected = latest?.fingerDetected
-  const spo2Valid      = latest?.spo2Valid
+  const spo2ValidFlag  = latest?.spo2Valid
   const tempValid      = latest?.tempValid
 
   const alerts     = latest?.alerts || []
-  const hrAlert    = hr   != null && (hr > 120 || hr < 40)
-  const spo2Alert  = sp   != null && sp < 92
+
+  // Alerts only matter for real readings
+  const hrAlert    = !isSimulated && hr   != null && (hr > 120 || hr < 40)
+  const spo2Alert  = !isSimulated && sp   != null && sp < 92
   const tempAlert  = temp != null && (temp > 50 ? temp > 101 : temp > 38.5)
 
-  // Warn if reading is present but marked unvalidated
-  const spo2Warn = sp != null && spo2Valid === false
-  const hrWarn   = hr != null && fingerDetected === false
+  // Warnings
+  const spo2Warn = !isSimulated && sp != null && spo2ValidFlag === false
+  const hrWarn   = !isSimulated && hr != null && fingerDetected === false
 
   return (
     <PageShell
       title="Live Patient Monitor"
-      description="Real-time vitals from ESP32 sensors — auto-refreshes every 3 seconds">
+      description="Real-time vitals from ESP32 — auto-refreshes every 3 seconds">
       <div className="space-y-6">
 
         {/* Status bar */}
@@ -181,10 +229,12 @@ export default function LiveMonitor() {
             {lastSeen && (
               <span className="text-xs text-slate-500">· Updated {lastSeen.toLocaleTimeString()}</span>
             )}
+            {/* Source badge in status bar */}
+            {source !== 'unknown' && <SourceBadge source={source} />}
           </div>
           <div className="flex items-center gap-3">
-            {/* Finger detection indicator */}
-            {latest != null && (
+            {/* Finger detection */}
+            {latest != null && !isSimulated && (
               <span className="text-xs px-2 py-1 rounded-lg font-semibold"
                 style={fingerDetected
                   ? { background: 'rgba(52,211,153,0.15)', color: '#34d399', border: '1px solid rgba(52,211,153,0.3)' }
@@ -205,20 +255,35 @@ export default function LiveMonitor() {
           </div>
         </div>
 
-        {/* SpO2 disclaimer */}
-        {sp != null && (
+        {/* Simulated data notice */}
+        {isSimulated && (
+          <div className="flex items-start gap-3 p-3 rounded-xl" style={simStyle}>
+            <span className="text-sm shrink-0">🔬</span>
+            <div>
+              <p className="text-xs font-bold text-purple-300 mb-1">SOFTWARE TEST MODE — Simulated Data</p>
+              <p className="text-xs text-purple-200 leading-relaxed">
+                Heart Rate and SpO2 are <strong>randomly generated values</strong> from the ESP32 firmware
+                for software testing. They are <strong>not real sensor readings</strong> and must not be
+                used for clinical decisions. Temperature is real (DS18B20).
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* SpO2 estimate disclaimer (real but unvalidated) */}
+        {!isSimulated && sp != null && (
           <div className="flex items-start gap-3 p-3 rounded-xl" style={warnStyle}>
             <span className="text-sm">ℹ️</span>
             <p className="text-xs text-amber-300 leading-relaxed">
               <strong>SpO2 Disclaimer:</strong> The SpO2 reading is an <em>estimated value</em> using
-              the R-ratio method. It has <strong>not</strong> been clinically validated against a
-              certified pulse oximeter. Do not use for medical decisions.
+              the R-ratio method and has <strong>not</strong> been clinically validated.
+              Do not use for medical decisions.
             </p>
           </div>
         )}
 
-        {/* Alerts */}
-        {alerts.length > 0 && (
+        {/* Alerts (only shown for real data) */}
+        {alerts.length > 0 && !isSimulated && (
           <div className="p-4 space-y-2" style={alertStyle}>
             <p className="text-xs font-bold uppercase tracking-wider text-red-400 mb-2">🚨 Active Alerts</p>
             {alerts.map((a, i) => <p key={i} className="text-sm text-red-300">{a}</p>)}
@@ -232,19 +297,24 @@ export default function LiveMonitor() {
             value={hr} unit="BPM" normal="Normal: 60–100 BPM"
             color="#f87171" alert={hrAlert}
             warning={hrWarn} warningMsg="No finger on sensor"
+            source={source} isHrOrSpo2
           />
           <VitalCard
             icon="🫁" label="SpO2"
             value={sp} unit="%" normal="Normal: 95–100%"
             color="#60a5fa" alert={spo2Alert}
-            warning={spo2Warn} warningMsg="Estimated value — not medically validated"
+            warning={spo2Warn} warningMsg="Estimated — not medically validated"
+            source={source} isHrOrSpo2
           />
           <VitalCard
             icon="🌡️" label="Temperature"
-            value={temp} unit={temp != null && temp > 50 ? '°F' : '°C'}
+            value={temp}
+            unit={temp != null && temp > 50 ? '°F' : '°C'}
             normal="Normal: 36.1–37.2°C"
             color="#34d399" alert={tempAlert}
             warning={tempValid === false} warningMsg="Sensor error — check DS18B20 wiring"
+            source="real"    /* temperature is always real DS18B20 */
+            isHrOrSpo2={false}
           />
         </div>
 
@@ -253,7 +323,7 @@ export default function LiveMonitor() {
           <div className="grid gap-4 sm:grid-cols-3">
             <Sparkline data={history} dataKey="heartRate"   color="#f87171" label="Heart Rate" />
             <Sparkline data={history} dataKey="spo2"        color="#60a5fa" label="SpO2" />
-            <Sparkline data={history} dataKey="temperature" color="#34d399" label="Temperature" />
+            <Sparkline data={history} dataKey="temperature" color="#34d399" label="Temperature (Real)" />
           </div>
         )}
 
@@ -263,14 +333,18 @@ export default function LiveMonitor() {
             <div className="text-5xl mb-4">📡</div>
             <p className="text-white font-semibold mb-2">No ESP32 device connected</p>
             <p className="text-sm text-slate-400 mb-1">
-              Make sure your ESP32 is powered on, your finger is on the MAX30102, and the device is on the same WiFi network.
+              Make sure your ESP32 is powered on and connected to <strong>AchalS</strong> or <strong>Tuljai</strong> WiFi.
+            </p>
+            <p className="text-sm text-slate-400 mb-1">
+              The backend must be reachable at <code className="text-cyan-400">10.96.173.145:8000</code>.
+              Run <code className="text-cyan-400">ipconfig</code> to get the current PC IP and update <code className="text-cyan-400">SERVER_URL</code> in the firmware if it changed.
             </p>
             <p className="text-xs text-slate-500 font-mono mt-3">
               ESP32 POSTs to: <span className="text-cyan-400">POST /esp32/vitals</span>
             </p>
             <div className="mt-4 p-3 rounded-xl text-left text-xs font-mono text-slate-400 mx-auto max-w-sm"
               style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
-              {`{\n  "heartRate": 82,\n  "spo2": 97,\n  "temperature": 36.8,\n  "deviceId": "ESP32_ROOM_1",\n  "fingerDetected": true,\n  "spo2Valid": true,\n  "tempValid": true\n}`}
+              {`{\n  "heartRate": 82,     // simulated\n  "spo2": 97,          // simulated\n  "temperature": 29.4, // real DS18B20\n  "deviceId": "ESP32_ROOM_1",\n  "source": "simulated",\n  "fingerDetected": false,\n  "spo2Valid": false,\n  "tempValid": true\n}`}
             </div>
           </div>
         )}
@@ -286,31 +360,31 @@ export default function LiveMonitor() {
                     <th className="text-left pb-2 font-semibold">Time</th>
                     <th className="text-center pb-2 font-semibold">HR (BPM)</th>
                     <th className="text-center pb-2 font-semibold">SpO2 (%)</th>
-                    <th className="text-center pb-2 font-semibold">Temp</th>
-                    <th className="text-center pb-2 font-semibold">Finger</th>
+                    <th className="text-center pb-2 font-semibold">Temp (Real)</th>
+                    <th className="text-center pb-2 font-semibold">Source</th>
                     <th className="text-left pb-2 font-semibold">Device</th>
                     <th className="text-left pb-2 font-semibold">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {history.slice(0, 15).map((r, i) => {
-                    const hasAlert = r.alerts?.length > 0
+                    const hasAlert    = r.alerts?.length > 0
+                    const rowSimulated = r.source === 'simulated'
                     return (
                       <tr key={i} className="transition-colors hover:bg-white/5"
-                        style={hasAlert ? { background: 'rgba(239,68,68,0.06)' } : {}}>
+                        style={hasAlert && !rowSimulated ? { background: 'rgba(239,68,68,0.06)' } : {}}>
                         <td className="py-2 text-slate-400">
                           {r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '—'}
                         </td>
                         <td className="py-2 text-center font-bold"
-                          style={{ color: (r.heartRate > 120 || r.heartRate < 40) ? '#f87171' : '#f9a8d4' }}>
+                          style={{ color: rowSimulated ? '#c4b5fd' : (r.heartRate > 120 || r.heartRate < 40) ? '#f87171' : '#f9a8d4' }}>
                           {r.heartRate ?? '—'}
+                          {rowSimulated && <span className="text-purple-400 ml-1 font-normal">~</span>}
                         </td>
                         <td className="py-2 text-center font-bold"
-                          style={{ color: r.spo2 < 92 ? '#f87171' : '#93c5fd' }}>
+                          style={{ color: rowSimulated ? '#c4b5fd' : r.spo2 < 92 ? '#f87171' : '#93c5fd' }}>
                           {r.spo2 != null ? `${r.spo2}` : '—'}
-                          {r.spo2 != null && r.spo2Valid === false && (
-                            <span className="text-amber-400 ml-1">~</span>
-                          )}
+                          {rowSimulated && <span className="text-purple-400 ml-1 font-normal">~</span>}
                         </td>
                         <td className="py-2 text-center font-bold" style={{ color: '#6ee7b7' }}>
                           {r.temperature != null
@@ -318,15 +392,13 @@ export default function LiveMonitor() {
                             : '—'}
                         </td>
                         <td className="py-2 text-center">
-                          {r.fingerDetected === true
-                            ? <span className="text-emerald-400">✓</span>
-                            : r.fingerDetected === false
-                              ? <span className="text-red-400">✗</span>
-                              : <span className="text-slate-500">—</span>}
+                          {rowSimulated
+                            ? <span style={{ color: '#c4b5fd', fontWeight: 600 }}>SIM</span>
+                            : <span style={{ color: '#34d399', fontWeight: 600 }}>REAL</span>}
                         </td>
                         <td className="py-2 text-slate-500 font-mono">{r.deviceId || '—'}</td>
                         <td className="py-2">
-                          {hasAlert
+                          {hasAlert && !rowSimulated
                             ? <span className="text-red-400 font-semibold">⚠️ {r.alerts.length}</span>
                             : <span className="text-emerald-400">✓ OK</span>}
                         </td>
@@ -335,9 +407,10 @@ export default function LiveMonitor() {
                   })}
                 </tbody>
               </table>
-              <p className="text-xs text-slate-600 mt-3">
-                ~ SpO2 values marked with ~ are estimated via R-ratio and are not clinically validated.
-              </p>
+              <div className="text-xs text-slate-600 mt-3 space-y-1">
+                <p>~ values marked with ~ are simulated (random). Not from physical sensors.</p>
+                <p>Temperature column is always real DS18B20 data when tempValid = true.</p>
+              </div>
             </div>
           </div>
         )}

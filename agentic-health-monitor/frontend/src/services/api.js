@@ -64,3 +64,13 @@ export const getVitalsHistory = async (limit = 20) => {
   const response = await fetch(`${API_URL}/esp32/vitals/history?limit=${limit}`)
   return handleResponse(response)
 }
+
+export const getVitalsStatus = async () => {
+  const response = await fetch(`${API_URL}/esp32/vitals/status`)
+  return handleResponse(response)
+}
+
+export const getVitalsDevice = async (deviceId, limit = 20) => {
+  const response = await fetch(`${API_URL}/esp32/vitals/device/${encodeURIComponent(deviceId)}?limit=${limit}`)
+  return handleResponse(response)
+}

@@ -45,13 +45,30 @@ CREATE TABLE IF NOT EXISTS public.vitals (
   device_id        text        NOT NULL DEFAULT 'UNKNOWN',
   heart_rate       int,                                 -- BPM, null if no finger
   spo2             int,                                 -- %, estimated R-ratio
-  temperature      float,                               -- Celsius
+  temperature      float,                               -- Celsius (DS18B20, real)
+  source           text        NOT NULL DEFAULT 'unknown',
+                               -- 'simulated' : HR/SpO2 are random (software test)
+                               -- 'real'      : all readings from physical sensors
+                               -- 'unknown'   : firmware did not declare (legacy)
   finger_detected  boolean     DEFAULT false,
   spo2_valid       boolean     DEFAULT false,           -- false = estimate only
   temp_valid       boolean     DEFAULT false,           -- false = sensor error
   alerts           jsonb       DEFAULT '[]'::jsonb,     -- threshold alerts array
   recorded_at      timestamptz DEFAULT now()
 );
+
+-- If the table already exists (previous migration run), add the source column safely.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name   = 'vitals'
+      AND column_name  = 'source'
+  ) THEN
+    ALTER TABLE public.vitals ADD COLUMN source text NOT NULL DEFAULT 'unknown';
+  END IF;
+END $$;
 
 -- Index for time-series queries
 CREATE INDEX IF NOT EXISTS vitals_device_time_idx
