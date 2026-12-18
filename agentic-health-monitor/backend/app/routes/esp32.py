@@ -185,8 +185,33 @@ def receive_esp32_vitals(payload: ESP32Vitals):
 
 @router.get("/esp32/vitals/latest")
 def get_latest_esp32_vitals():
-    """Return the most recent vital reading."""
-    return {"success": True, "data": _latest_vitals}
+    """
+    Return the most recent vital reading.
+    Also returns `stale: true` and `secondsOld` when the last reading
+    is more than 10 seconds old, so the frontend can show a staleness warning.
+    """
+    if not _latest_vitals:
+        return {"success": True, "data": {}, "stale": True, "secondsOld": None}
+
+    now_ts   = datetime.now(timezone.utc)
+    ts_str   = _latest_vitals.get("timestamp")
+    stale    = True
+    secs_old = None
+
+    if ts_str:
+        try:
+            last_dt  = datetime.fromisoformat(ts_str)
+            secs_old = round((now_ts - last_dt).total_seconds(), 1)
+            stale    = secs_old > 10
+        except Exception:
+            pass
+
+    return {
+        "success":    True,
+        "data":       _latest_vitals,
+        "stale":      stale,
+        "secondsOld": secs_old,
+    }
 
 
 @router.get("/esp32/vitals/history")

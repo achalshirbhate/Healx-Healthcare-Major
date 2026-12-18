@@ -42,9 +42,11 @@ export default function SymptomForm() {
     }
     return initialForm
   })
-  const [isLoading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [isLoading, setLoading]       = useState(false)
+  const [error, setError]             = useState('')
   const [esp32Status, setEsp32Status] = useState(prefill ? 'success' : '')
+  const [esp32Meta, setEsp32Meta]     = useState(null)   // { timestamp, stale, secondsOld, deviceId }
+  const [refreshing, setRefreshing]   = useState(false)
   const navigate = useNavigate()
 
   const handleChange = (e) => {
@@ -52,29 +54,48 @@ export default function SymptomForm() {
     setForm((c) => ({ ...c, [name]: value }))
   }
 
-  const handleEsp32Fill = async () => {
-    setEsp32Status('loading')
+  // Shared fetch logic — called by both Auto-fill and Refresh
+  const fetchAndFill = async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true)
+    else setEsp32Status('loading')
+
     try {
-      const res = await fetch(`${API_URL}/esp32/vitals/latest`)
+      const res  = await fetch(`${API_URL}/esp32/vitals/latest`)
       const json = await res.json()
       const data = json?.data || {}
-      if (!data.temperature && !data.heartRate && !data.spo2) {
+
+      const anyData = data.temperature != null || data.heartRate != null || data.spo2 != null
+
+      if (!anyData) {
         setEsp32Status('error')
+        setEsp32Meta(null)
         return
       }
+
       setForm((c) => ({
         ...c,
         temperature: data.temperature != null ? String(data.temperature) : c.temperature,
         heart_rate:  data.heartRate   != null ? String(data.heartRate)   : c.heart_rate,
         spo2:        data.spo2        != null ? String(data.spo2)        : c.spo2,
       }))
-      // Only mark success if at least one value was filled
-      const anyFilled = data.temperature != null || data.heartRate != null || data.spo2 != null
-      setEsp32Status(anyFilled ? 'success' : 'error')
+
+      setEsp32Meta({
+        timestamp:  data.timestamp  || null,
+        stale:      json.stale      ?? false,
+        secondsOld: json.secondsOld ?? null,
+        deviceId:   data.deviceId   || null,
+      })
+      setEsp32Status(json.stale ? 'stale' : 'success')
     } catch {
       setEsp32Status('error')
+      setEsp32Meta(null)
+    } finally {
+      if (isRefresh) setRefreshing(false)
     }
   }
+
+  const handleEsp32Fill = () => fetchAndFill(false)
+  const handleRefresh   = () => { if (!refreshing) fetchAndFill(true) }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -160,28 +181,78 @@ export default function SymptomForm() {
               {t('symptomForm.step3')}
               <span className="text-xs font-normal text-slate-500 ml-1">{t('symptomForm.vitalsOptional')}</span>
             </h2>
-            {/* ESP32 auto-fill button */}
-            <button
-              type="button"
-              onClick={handleEsp32Fill}
-              disabled={esp32Status === 'loading'}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
-              style={{ background: 'rgba(6,148,162,0.15)', border: '1px solid rgba(22,189,202,0.3)', color: '#16bdca' }}
-            >
-              {esp32Status === 'loading' ? (
-                <svg className="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+
+            {/* Button group: Auto-fill + Refresh */}
+            <div className="flex items-center gap-2">
+
+              {/* Auto-fill from ESP32 */}
+              <button
+                type="button"
+                onClick={handleEsp32Fill}
+                disabled={esp32Status === 'loading' || refreshing}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
+                style={{ background: 'rgba(6,148,162,0.15)', border: '1px solid rgba(22,189,202,0.3)', color: '#16bdca' }}
+              >
+                {esp32Status === 'loading' ? (
+                  <svg className="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                ) : (
+                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                )}
+                {esp32Status === 'loading' ? t('symptomForm.esp32Filling') : t('symptomForm.esp32Btn')}
+              </button>
+
+              {/* Refresh button */}
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={refreshing || esp32Status === 'loading'}
+                title="Fetch the latest ESP32 reading"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
+                style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.15)', color: '#94a3b8' }}
+              >
+                <svg
+                  className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+                  fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round"
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
-              ) : (
-                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-              )}
-              {esp32Status === 'loading' ? t('symptomForm.esp32Filling') : t('symptomForm.esp32Btn')}
-            </button>
+                {refreshing ? 'Refreshing…' : '↻ Refresh'}
+              </button>
+            </div>
           </div>
+
           <p className="text-xs text-slate-500 mb-2">{t('symptomForm.vitalsHint')}</p>
+
+          {/* Status feedback */}
+          {esp32Status === 'success' && esp32Meta && (
+            <div className="mb-3 flex items-center gap-2 text-xs text-emerald-400">
+              <span>✓ Filled from {esp32Meta.deviceId || 'ESP32'}</span>
+              {esp32Meta.timestamp && (
+                <span className="text-slate-500">
+                  · {new Date(esp32Meta.timestamp).toLocaleTimeString()}
+                </span>
+              )}
+            </div>
+          )}
+          {esp32Status === 'stale' && esp32Meta && (
+            <div className="mb-3 flex items-center gap-2 text-xs text-amber-400">
+              <span>⚠️ Using last known reading</span>
+              {esp32Meta.secondsOld != null && (
+                <span>({Math.round(esp32Meta.secondsOld)}s ago — ESP32 may be disconnected)</span>
+              )}
+            </div>
+          )}
+          {esp32Status === 'error' && (
+            <p className="mb-3 text-xs text-red-400">
+              ✗ ESP32 not connected — no readings available
+            </p>
+          )}
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             <Field label={t('symptomForm.bp')}>
               <input name="bp" value={form.bp} onChange={handleChange} placeholder={t('symptomForm.bpPlaceholder')} className="input-field" />
